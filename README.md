@@ -42,7 +42,7 @@ flowchart TD
 | LLM | Google Gemini |
 | Interfaces | Streamlit app, FastAPI |
 
-## Installation
+## Installation & Setup
 
 ```bash
 git clone https://github.com/kaseraaryan5-star/ask-the-repo
@@ -137,17 +137,19 @@ curl -X POST http://127.0.0.1:8000/ask \
 
 `sources` is shortened here; the API returns the top 8 retrieved chunks by default.
 
-## Testing
+## Testing Instructions
 
 There are no automated tests or CI yet.
 
 I spot-checked the app by hand on three public repos (Noggimigo, Records, Requests) with a question naming a function, a multi-file question and a question about something not in the code. These are a handful of manual checks, not an evaluation.
 
+To run the retrieval evaluation yourself, see Evaluation Results below.
+
 ## Evaluation Results
 
-17 hand-written questions, each with the correct chunk labelled in advance, run on a 27-chunk Python repo. A question counts as a hit when the right chunk is in the top results.
+17 hand-written questions, each with the correct chunk labelled in advance, run on a 27-chunk Python repo (my own [ai-content-extractor](https://github.com/kaseraaryan5-star/ai-content-extractor) project). A question counts as a hit when the right chunk is in the top results. Top-3 here is the same as Recall@3, since each question has one correct chunk.
 
-| Chunking strategy | Chunks | Top-1 | Top-3 | MRR |
+| Chunking strategy | Chunks | Top-1 | Top-3 (Recall@3) | MRR |
 |---|---|---|---|---|
 | AST (function-level) | 27 | 71% | 100% | 0.84 |
 | Fixed 1000 characters | 24 | 53% | 82% | 0.65 |
@@ -177,9 +179,9 @@ python3 -m evals.compare_chunking /path/to/repo  # AST vs fixed-size
 
 ## Future Improvements
 
-- Validate that every citation matches a retrieved chunk
+- Validate that every citation matches a retrieved chunk, and measure citation correctness
 - Skip test folders when indexing
-- Larger evaluation on bigger repositories; try a stronger embedding model and hybrid (BM25 + vector) retrieval
+- Larger evaluation on several bigger repositories (Recall@k, MRR) and measure retrieval latency; try a stronger embedding model and hybrid (BM25 + vector) retrieval
 - Redis answer cache, async endpoint, Docker Compose, tests and CI
 
 ## Project Layout
