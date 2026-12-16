@@ -139,7 +139,12 @@ curl -X POST http://127.0.0.1:8000/ask \
 
 ## Testing Instructions
 
-There are no automated tests or CI yet.
+Unit tests cover the AST chunker, and GitHub Actions runs them on every push and pull request. The rest of the app has no automated tests yet.
+
+```bash
+pip install pytest
+python -m pytest tests -q
+```
 
 I spot-checked the app by hand on three public repos (Noggimigo, Records, Requests) with a question naming a function, a multi-file question and a question about something not in the code. These are a handful of manual checks, not an evaluation.
 
@@ -182,7 +187,7 @@ python3 -m evals.compare_chunking /path/to/repo  # AST vs fixed-size
 - Validate that every citation matches a retrieved chunk, and measure citation correctness
 - Skip test folders when indexing
 - Larger evaluation on several bigger repositories (Recall@k, MRR) and measure retrieval latency; try a stronger embedding model and hybrid (BM25 + vector) retrieval
-- Redis answer cache, async endpoint, Docker Compose, tests and CI
+- Redis answer cache, async endpoint, Docker Compose, tests for the indexer and API
 
 ## Project Layout
 
