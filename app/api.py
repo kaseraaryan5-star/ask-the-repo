@@ -1,14 +1,16 @@
-"""Async HTTP API for Ask the Repo."""
+"""Async HTTP API with SSE Token Streaming for Ask the Repo."""
 
 import asyncio
+import json
 import subprocess
 import time
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.ask import answer
+from app.ask import answer, stream_answer
 from app.github import clone
 from app.indexer import index_repo
 
@@ -16,8 +18,8 @@ MAX_CHUNKS = 1500
 
 app = FastAPI(
     title="Ask the Repo API",
-    description="AST-Chunked Codebase RAG Backend with Qdrant & Gemini",
-    version="1.1.0",
+    description="AST-Chunked Codebase RAG Backend with Qdrant, Gemini & SSE Streaming",
+    version="1.2.0",
 )
 
 app.add_middleware(
@@ -44,7 +46,7 @@ def _sync_clone_and_index(repo_url: str) -> int:
 
 @app.get("/")
 async def root():
-    return {"status": "ok", "service": "ask-the-repo", "mode": "async"}
+    return {"status": "ok", "service": "ask-the-repo", "mode": "async-streaming"}
 
 
 @app.get("/health")
@@ -84,3 +86,41 @@ async def ask_endpoint(req: AskRequest):
         return result
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Could not answer: {e}")
+
+
+@app.post("/ask/stream")
+async def ask_stream_endpoint(req: AskRequest):
+    if not req.question.strip():
+        raise HTTPException(status_code=400, detail="question is empty")
+
+    async def event_generator():
+        queue: asyncio.Queue = asyncio.Queue()
+        loop = asyncio.get_running_loop()
+
+        def worker():
+            try:
+                for event in stream_answer(req.question, req.k):
+                    loop.call_soon_threadsafe(queue.put_nowait, event)
+            except Exception as e:
+                loop.call_soon_threadsafe(
+                    queue.put_nowait, {"type": "error", "detail": str(e)}
+                )
+            finally:
+                loop.call_soon_threadsafe(queue.put_nowait, None)
+
+        loop.run_in_executor(None, worker)
+
+        while True:
+            item = await queue.get()
+            if item is None:
+                break
+            yield f"data: {json.dumps(item)}\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )

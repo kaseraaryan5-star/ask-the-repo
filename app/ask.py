@@ -49,6 +49,28 @@ def generate(prompt, retries=3):
     raise last_error
 
 
+def generate_stream(prompt, retries=3):
+    """Stream text chunks from Gemini with model fallback and retry."""
+    client = genai.Client(api_key=os.environ["GOOGLE_API_KEY"])
+    last_error = None
+    for model in MODELS:
+        for attempt in range(retries):
+            try:
+                for chunk in client.models.generate_content_stream(model=model, contents=prompt):
+                    if chunk.text:
+                        yield chunk.text
+                return
+            except errors.APIError as e:
+                last_error = e
+                if e.code in RETRYABLE:
+                    print(f"[{model}] stream error {e.code}, retry {attempt + 1}/{retries}...")
+                    time.sleep(2 ** attempt)
+                    continue
+                raise
+        print(f"[{model}] stream still failing, trying next model...")
+    raise last_error
+
+
 def github_url(payload):
     """Permalink to the exact lines on GitHub (None for locally indexed repos)."""
     base = payload.get("base_url")
@@ -57,27 +79,50 @@ def github_url(payload):
     return f"{base}/{payload['file']}#L{payload['start_line']}-L{payload['end_line']}"
 
 
-def answer(question, k=5):
-    hits = search(question, k=k)
+def _format_hits(hits):
     context = "\n\n".join(
         f"[{h.payload['file']}:{h.payload['start_line']}-{h.payload['end_line']}] "
         f"{h.payload['symbol']}\n{h.payload['code']}"
         for h in hits
     )
+    sources = [
+        {
+            "file": h.payload["file"],
+            "start_line": h.payload["start_line"],
+            "end_line": h.payload["end_line"],
+            "symbol": h.payload["symbol"],
+            "score": round(h.score, 3),
+            "url": github_url(h.payload),
+        }
+        for h in hits
+    ]
+    return context, sources
+
+
+def answer(question, k=5):
+    hits = search(question, k=k)
+    context, sources = _format_hits(hits)
     return {
         "answer": generate(PROMPT.format(context=context, question=question)),
-        "sources": [
-            {
-                "file": h.payload["file"],
-                "start_line": h.payload["start_line"],
-                "end_line": h.payload["end_line"],
-                "symbol": h.payload["symbol"],
-                "score": round(h.score, 3),
-                "url": github_url(h.payload),
-            }
-            for h in hits
-        ],
+        "sources": sources,
     }
+
+
+def stream_answer(question, k=5):
+    """Yield SSE-ready events: sources first, then token chunks, then done metrics."""
+    start = time.perf_counter()
+    hits = search(question, k=k)
+    context, sources = _format_hits(hits)
+    yield {"type": "sources", "sources": sources}
+
+    first_token_ms = None
+    for text_chunk in generate_stream(PROMPT.format(context=context, question=question)):
+        if first_token_ms is None:
+            first_token_ms = round((time.perf_counter() - start) * 1000, 2)
+        yield {"type": "token", "text": text_chunk}
+
+    total_ms = round((time.perf_counter() - start) * 1000, 2)
+    yield {"type": "done", "ttft_ms": first_token_ms, "total_ms": total_ms}
 
 
 def ask(question, k=5):
