@@ -1,9 +1,12 @@
-"""HTTP API for Ask the Repo."""
+"""Async HTTP API for Ask the Repo."""
 
+import asyncio
 import subprocess
+import time
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
 
 from app.ask import answer
 from app.github import clone
@@ -11,41 +14,73 @@ from app.indexer import index_repo
 
 MAX_CHUNKS = 1500
 
-app = FastAPI(title="Ask the Repo")
+app = FastAPI(
+    title="Ask the Repo API",
+    description="AST-Chunked Codebase RAG Backend with Qdrant & Gemini",
+    version="1.1.0",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 class AskRequest(BaseModel):
-    question: str
-    k: int = 8
+    question: str = Field(..., min_length=1, max_length=2000)
+    k: int = Field(default=8, ge=1, le=20)
 
 
 class IndexRequest(BaseModel):
-    repo_url: str
+    repo_url: str = Field(..., min_length=10)
+
+
+def _sync_clone_and_index(repo_url: str) -> int:
+    with clone(repo_url) as (path, base_url):
+        return index_repo(path, base_url=base_url, max_chunks=MAX_CHUNKS)
 
 
 @app.get("/")
-def root():
-    return {"status": "ok", "service": "ask-the-repo"}
+async def root():
+    return {"status": "ok", "service": "ask-the-repo", "mode": "async"}
+
+
+@app.get("/health")
+async def health():
+    return {"status": "healthy"}
 
 
 @app.post("/index")
-def index_endpoint(req: IndexRequest):
+async def index_endpoint(req: IndexRequest):
+    start = time.perf_counter()
     try:
-        with clone(req.repo_url) as (path, base_url):
-            n = index_repo(path, base_url=base_url, max_chunks=MAX_CHUNKS)
+        n = await asyncio.to_thread(_sync_clone_and_index, req.repo_url)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
         raise HTTPException(
-            status_code=400, detail="Could not clone the repo. Is it public and is the URL correct?")
-    return {"status": "indexed", "repo": req.repo_url, "chunks": n}
+            status_code=400,
+            detail="Could not clone the repo. Is it public and is the URL correct?",
+        )
+    latency_ms = round((time.perf_counter() - start) * 1000, 2)
+    return {
+        "status": "indexed",
+        "repo": req.repo_url,
+        "chunks": n,
+        "latency_ms": latency_ms,
+    }
 
 
 @app.post("/ask")
-def ask_endpoint(req: AskRequest):
+async def ask_endpoint(req: AskRequest):
     if not req.question.strip():
         raise HTTPException(status_code=400, detail="question is empty")
+    start = time.perf_counter()
     try:
-        return answer(req.question, req.k)
+        result = await asyncio.to_thread(answer, req.question, req.k)
+        result["latency_ms"] = round((time.perf_counter() - start) * 1000, 2)
+        return result
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Could not answer: {e}")
