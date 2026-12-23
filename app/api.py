@@ -1,4 +1,4 @@
-"""Async HTTP API with SSE Token Streaming for Ask the Repo."""
+"""Async HTTP API with SSE Token Streaming & Upstash Redis Caching for Ask the Repo."""
 
 import asyncio
 import json
@@ -11,6 +11,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.ask import answer, stream_answer
+from app.cache import clear_query_cache, get_cached_answer, set_cached_answer
 from app.github import clone
 from app.indexer import index_repo
 
@@ -18,8 +19,8 @@ MAX_CHUNKS = 1500
 
 app = FastAPI(
     title="Ask the Repo API",
-    description="AST-Chunked Codebase RAG Backend with Qdrant, Gemini & SSE Streaming",
-    version="1.2.0",
+    description="AST-Chunked Codebase RAG Backend with Qdrant, Gemini, SSE Streaming & Redis Cache",
+    version="1.3.0",
 )
 
 app.add_middleware(
@@ -46,7 +47,7 @@ def _sync_clone_and_index(repo_url: str) -> int:
 
 @app.get("/")
 async def root():
-    return {"status": "ok", "service": "ask-the-repo", "mode": "async-streaming"}
+    return {"status": "ok", "service": "ask-the-repo", "mode": "async-streaming-cached"}
 
 
 @app.get("/health")
@@ -59,6 +60,7 @@ async def index_endpoint(req: IndexRequest):
     start = time.perf_counter()
     try:
         n = await asyncio.to_thread(_sync_clone_and_index, req.repo_url)
+        cleared = await asyncio.to_thread(clear_query_cache)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
@@ -71,6 +73,7 @@ async def index_endpoint(req: IndexRequest):
         "status": "indexed",
         "repo": req.repo_url,
         "chunks": n,
+        "cache_keys_cleared": cleared,
         "latency_ms": latency_ms,
     }
 
@@ -81,7 +84,15 @@ async def ask_endpoint(req: AskRequest):
         raise HTTPException(status_code=400, detail="question is empty")
     start = time.perf_counter()
     try:
+        cached = await asyncio.to_thread(get_cached_answer, req.question, req.k)
+        if cached:
+            cached["cached"] = True
+            cached["latency_ms"] = round((time.perf_counter() - start) * 1000, 2)
+            return cached
+
         result = await asyncio.to_thread(answer, req.question, req.k)
+        await asyncio.to_thread(set_cached_answer, req.question, req.k, result)
+        result["cached"] = False
         result["latency_ms"] = round((time.perf_counter() - start) * 1000, 2)
         return result
     except Exception as e:
