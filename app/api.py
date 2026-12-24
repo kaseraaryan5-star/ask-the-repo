@@ -1,4 +1,4 @@
-"""Async HTTP API with SSE Token Streaming & Upstash Redis Caching for Ask the Repo."""
+"""Async HTTP API with SSE Streaming, Redis Caching, Rate Limiting & JSON Logging."""
 
 import asyncio
 import json
@@ -14,15 +14,17 @@ from app.ask import answer, stream_answer
 from app.cache import clear_query_cache, get_cached_answer, set_cached_answer
 from app.github import clone
 from app.indexer import index_repo
+from app.middleware import ObservabilityAndRateLimitMiddleware
 
 MAX_CHUNKS = 1500
 
 app = FastAPI(
     title="Ask the Repo API",
-    description="AST-Chunked Codebase RAG Backend with Qdrant, Gemini, SSE Streaming & Redis Cache",
-    version="1.3.0",
+    description="AST-Chunked Codebase RAG Backend with Qdrant, Gemini, SSE Streaming, Redis Cache & Rate Limiting",
+    version="1.4.0",
 )
 
+app.add_middleware(ObservabilityAndRateLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -47,7 +49,11 @@ def _sync_clone_and_index(repo_url: str) -> int:
 
 @app.get("/")
 async def root():
-    return {"status": "ok", "service": "ask-the-repo", "mode": "async-streaming-cached"}
+    return {
+        "status": "ok",
+        "service": "ask-the-repo",
+        "mode": "async-streaming-cached-ratelimited",
+    }
 
 
 @app.get("/health")
