@@ -20,7 +20,7 @@ def test_stats_and_request_id_header():
     assert res.status_code == 200
     assert "x-request-id" in res.headers
     body = res.json()
-    assert body["version"] == "1.5.0"
+    assert body["version"] == "2.0.0"
     assert body["rate_limit"]["max_requests"] == RATE_LIMIT_REQUESTS
 
 

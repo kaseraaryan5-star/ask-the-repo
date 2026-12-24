@@ -31,13 +31,13 @@ flowchart TD
 - **Answering:** Gemini is prompted to answer only from the retrieved chunks and to cite `[file:start-end]`. It is told to say so when the answer is not in them.
 - **Reliability:** Gemini calls retry with backoff on 429/500/503 errors and fall back to a second model. The Streamlit app shows a short "try again" message instead of a raw error.
 
-## Production Upgrades (v1.5.0)
+## Production Upgrades (v2.0.0)
 
 - **Async FastAPI (`app/api.py`):** Non-blocking `/index`, `/ask`, `/ask/stream`, and `/stats` routes.
 - **SSE Streaming (`POST /ask/stream`):** Real-time token streaming with `ttft_ms` latency metrics.
 - **Upstash Redis Cache (`app/cache.py`):** 24h TTL query caching with auto-invalidation on `/index`.
 - **Rate Limiting & JSON Logs (`app/middleware.py`):** Per-IP 429 protection and structured request logs (`X-Request-ID`).
-- **Automated Pytest Suite (`tests/test_api_production.py`):** 8 passing unit tests for chunking, caching, SSE, and rate limits.
+- **Automated Pytest Suite (`tests/test_api_production.py`):** 10 passing unit tests for chunking, caching, SSE, and rate limits.
 
 ## Tech Stack
 

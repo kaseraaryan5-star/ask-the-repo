@@ -1,4 +1,4 @@
-"""Async HTTP API with SSE Streaming, Redis Caching, Rate Limiting, Stats & JSON Logging."""
+"""Async HTTP API v2.0.0: SSE Streaming, Redis Cache, Rate Limit, Citation Verification & Logs."""
 
 import asyncio
 import json
@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from app.ask import answer, stream_answer
 from app.cache import _get_redis, clear_query_cache, get_cached_answer, set_cached_answer
+from app.citations import verify_citations
 from app.github import clone
 from app.indexer import index_repo
 from app.middleware import (
@@ -24,8 +25,8 @@ MAX_CHUNKS = 1500
 
 app = FastAPI(
     title="Ask the Repo API",
-    description="AST-Chunked Codebase RAG Backend with Qdrant, Gemini, SSE Streaming, Redis Cache & Rate Limiting",
-    version="1.5.0",
+    description="AST-Chunked Codebase RAG Backend with Qdrant, Gemini, SSE Streaming, Redis Cache & Citation Verification",
+    version="2.0.0",
 )
 
 app.add_middleware(ObservabilityAndRateLimitMiddleware)
@@ -56,8 +57,8 @@ async def root():
     return {
         "status": "ok",
         "service": "ask-the-repo",
-        "version": "1.5.0",
-        "mode": "async-streaming-cached-ratelimited",
+        "version": "2.0.0",
+        "features": ["ast-rag", "sse-stream", "redis-cache", "rate-limit", "citation-verifier"],
     }
 
 
@@ -71,8 +72,9 @@ async def stats():
     redis_connected = await asyncio.to_thread(lambda: _get_redis() is not None)
     return {
         "service": "ask-the-repo",
-        "version": "1.5.0",
+        "version": "2.0.0",
         "redis_cache_enabled": redis_connected,
+        "citation_verification": True,
         "rate_limit": {
             "max_requests": RATE_LIMIT_REQUESTS,
             "window_seconds": RATE_LIMIT_WINDOW_SEC,
@@ -113,10 +115,17 @@ async def ask_endpoint(req: AskRequest):
         cached = await asyncio.to_thread(get_cached_answer, req.question, req.k)
         if cached:
             cached["cached"] = True
+            if "citation_metrics" not in cached:
+                cached["citation_metrics"] = verify_citations(
+                    cached.get("answer", ""), cached.get("sources", [])
+                )
             cached["latency_ms"] = round((time.perf_counter() - start) * 1000, 2)
             return cached
 
         result = await asyncio.to_thread(answer, req.question, req.k)
+        result["citation_metrics"] = verify_citations(
+            result.get("answer", ""), result.get("sources", [])
+        )
         await asyncio.to_thread(set_cached_answer, req.question, req.k, result)
         result["cached"] = False
         result["latency_ms"] = round((time.perf_counter() - start) * 1000, 2)
@@ -135,8 +144,18 @@ async def ask_stream_endpoint(req: AskRequest):
         loop = asyncio.get_running_loop()
 
         def worker():
+            sources_snapshot = []
+            tokens_acc = []
             try:
                 for event in stream_answer(req.question, req.k):
+                    if event.get("type") == "sources":
+                        sources_snapshot = event.get("sources", [])
+                    elif event.get("type") == "token":
+                        tokens_acc.append(event.get("text", ""))
+                    elif event.get("type") == "done":
+                        event["citation_metrics"] = verify_citations(
+                            "".join(tokens_acc), sources_snapshot
+                        )
                     loop.call_soon_threadsafe(queue.put_nowait, event)
             except Exception as e:
                 loop.call_soon_threadsafe(
