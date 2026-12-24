@@ -13,5 +13,5 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - run: pip install pytest fastapi httpx pydantic python-dotenv upstash-redis
+      - run: pip install --upgrade pip && pip install -r requirements.txt pytest
       - run: python -m pytest tests -v
