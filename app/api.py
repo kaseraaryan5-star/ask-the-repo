@@ -1,4 +1,4 @@
-"""Async HTTP API with SSE Streaming, Redis Caching, Rate Limiting & JSON Logging."""
+"""Async HTTP API with SSE Streaming, Redis Caching, Rate Limiting, Stats & JSON Logging."""
 
 import asyncio
 import json
@@ -11,17 +11,21 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.ask import answer, stream_answer
-from app.cache import clear_query_cache, get_cached_answer, set_cached_answer
+from app.cache import _get_redis, clear_query_cache, get_cached_answer, set_cached_answer
 from app.github import clone
 from app.indexer import index_repo
-from app.middleware import ObservabilityAndRateLimitMiddleware
+from app.middleware import (
+    RATE_LIMIT_REQUESTS,
+    RATE_LIMIT_WINDOW_SEC,
+    ObservabilityAndRateLimitMiddleware,
+)
 
 MAX_CHUNKS = 1500
 
 app = FastAPI(
     title="Ask the Repo API",
     description="AST-Chunked Codebase RAG Backend with Qdrant, Gemini, SSE Streaming, Redis Cache & Rate Limiting",
-    version="1.4.0",
+    version="1.5.0",
 )
 
 app.add_middleware(ObservabilityAndRateLimitMiddleware)
@@ -52,6 +56,7 @@ async def root():
     return {
         "status": "ok",
         "service": "ask-the-repo",
+        "version": "1.5.0",
         "mode": "async-streaming-cached-ratelimited",
     }
 
@@ -59,6 +64,21 @@ async def root():
 @app.get("/health")
 async def health():
     return {"status": "healthy"}
+
+
+@app.get("/stats")
+async def stats():
+    redis_connected = await asyncio.to_thread(lambda: _get_redis() is not None)
+    return {
+        "service": "ask-the-repo",
+        "version": "1.5.0",
+        "redis_cache_enabled": redis_connected,
+        "rate_limit": {
+            "max_requests": RATE_LIMIT_REQUESTS,
+            "window_seconds": RATE_LIMIT_WINDOW_SEC,
+        },
+        "max_chunks_per_repo": MAX_CHUNKS,
+    }
 
 
 @app.post("/index")
