@@ -216,3 +216,17 @@ assets/demo.gif            demo recording used in this README
 ## Author
 
 Aryan Kasera | [GitHub](https://github.com/kaseraaryan5-star) | [LinkedIn](https://linkedin.com/in/aryan-kasera-ai)
+
+---
+
+## 🔗 What's New in v3.0.0 (Multi-Repo Cross-Service AST Graph & Native MCP Server)
+
+Single-file `grep` works well inside one repo, so **v3.0.0** focuses on where structural AST analysis shines most—**cross-repository microservice boundaries** and **agent tool interoperability**:
+
+1. **Multi-Repo Cross-Service AST Graph (`POST /v3/multi-repo/graph` & `app/multi_repo_graph.py`):**
+   - Parses multiple Python services simultaneously into AST nodes (`endpoint`, `function`, `class`) with exact `file:start_line-end_line` spans.
+   - Resolves cross-repo HTTP route calls (`@app.post("/v1/...")` ↔ `httpx.post(...)`) and cross-service symbol invocations into verified directed edges.
+2. **Native Model Context Protocol Server (`POST /mcp` & `app/mcp_server.py`):**
+   - Exposes `build_multi_repo_graph` and `verify_citation_span` over standard JSON-RPC 2.0 (`initialize`, `tools/list`, `tools/call`) for **Claude Code**, **Cursor**, and **Codex**.
+3. **12 Automated Pytest CI Checks (`tests/test_v3_multi_repo_and_mcp.py`):**
+   - Deterministic regression tests covering cross-service route resolution and MCP tool invocation.

@@ -26,7 +26,7 @@ MAX_CHUNKS = 1500
 app = FastAPI(
     title="Ask the Repo API",
     description="AST-Chunked Codebase RAG Backend with Qdrant, Gemini, SSE Streaming, Redis Cache & Citation Verification",
-    version="2.0.0",
+    version="3.0.0",
 )
 
 app.add_middleware(ObservabilityAndRateLimitMiddleware)
@@ -180,3 +180,29 @@ async def ask_stream_endpoint(req: AskRequest):
             "X-Accel-Buffering": "no",
         },
     )
+
+
+# --- v3.0.0: Multi-Repo Cross-Service AST Graph & MCP Server ---
+from typing import Any, Dict, List
+from pydantic import BaseModel
+from app.multi_repo_graph import build_cross_repo_graph
+from app.mcp_server import handle_mcp_request
+
+
+class RepoInput(BaseModel):
+    repo_name: str
+    files: Dict[str, str]
+
+
+class MultiRepoGraphRequest(BaseModel):
+    repos: List[RepoInput]
+
+
+@app.post("/v3/multi-repo/graph")
+async def multi_repo_ast_graph(req: MultiRepoGraphRequest):
+    return build_cross_repo_graph([r.model_dump() for r in req.repos])
+
+
+@app.post("/mcp")
+async def mcp_jsonrpc_endpoint(payload: Dict[str, Any]):
+    return handle_mcp_request(payload)

@@ -100,3 +100,59 @@ else:
             st.warning(friendly_error(e))
             with st.expander("Technical details"):
                 st.code(str(e))
+
+# --- v3.0.0: Multi-Repo Cross-Service AST Dependency Graph Explorer ---
+st.divider()
+with st.expander("🔗 v3.0.0: Multi-Repo Cross-Service AST Graph & MCP Server", expanded=False):
+    st.caption(
+        "Why AST beyond single-repo grep? Parse multiple microservices simultaneously to trace "
+        "cross-repo HTTP routes, callers, and shared symbols with exact file:line spans."
+    )
+    from app.multi_repo_graph import build_cross_repo_graph
+
+    col1, col2 = st.columns(2)
+    with col1:
+        repo_a_name = st.text_input("Service A Name", value="billing-service", key="v3_repo_a")
+        repo_a_code = st.text_area(
+            "Service A Python Code",
+            value=(
+                "from fastapi import FastAPI\n"
+                "app = FastAPI()\n\n"
+                "@app.post(\"/v1/invoices/charge\")\n"
+                "def charge_invoice(user_id: str):\n"
+                "    return {\"status\": \"charged\", \"user_id\": user_id}\n"
+            ),
+            height=150,
+            key="v3_code_a",
+        )
+    with col2:
+        repo_b_name = st.text_input("Service B Name", value="checkout-gateway", key="v3_repo_b")
+        repo_b_code = st.text_area(
+            "Service B Python Code",
+            value=(
+                "import httpx\n\n"
+                "def trigger_billing(user_id: str):\n"
+                "    return httpx.post(\"http://billing-service/v1/invoices/charge\", json={\"user_id\": user_id})\n"
+            ),
+            height=150,
+            key="v3_code_b",
+        )
+
+    if st.button("Build Cross-Repo AST Graph", key="v3_build_btn"):
+        graph = build_cross_repo_graph(
+            [
+                {"repo_name": repo_a_name, "files": {"routes.py": repo_a_code}},
+                {"repo_name": repo_b_name, "files": {"client.py": repo_b_code}},
+            ]
+        )
+        m = graph["metrics"]
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Services", m["repo_count"])
+        c2.metric("AST Nodes", m["node_count"])
+        c3.metric("Total Edges", m["edge_count"])
+        c4.metric("Cross-Repo Edges", m["cross_repo_edge_count"])
+        st.subheader("Verified Cross-Service Edges")
+        for edge in graph["edges"]:
+            st.success(f"**{edge['relation']}**: `{edge['source']}` → `{edge['target']}` ({edge['evidence']})")
+        with st.expander("Raw Graph JSON & MCP Tool Schema"):
+            st.json(graph)
